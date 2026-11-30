@@ -44,6 +44,9 @@ jobs:
     name: Construction des images Docker
     runs-on: ubuntu-latest
     needs: tests
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 20
 
     steps:
@@ -61,3 +64,23 @@ jobs:
 
       - name: Construction du Philosopher
         run: docker build -t philosopher-service:1.0 ./philosopher-service
+      - name: Connexion a GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Publication des images Docker
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+
+          for SERVICE in monitor-service supervisor-service philosopher-service
+          do
+            IMAGE="ghcr.io/$OWNER/$SERVICE"
+
+            docker tag "$SERVICE:1.0" "$IMAGE:latest"
+            docker tag "$SERVICE:1.0" "$IMAGE:${{ github.sha }}"
+
+            docker push "$IMAGE:latest"
+            docker push "$IMAGE:${{ github.sha }}"
+          done
