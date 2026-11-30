@@ -7,6 +7,8 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
@@ -16,6 +18,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootApplication
 public class PhilosopherServiceApplication implements CommandLineRunner {
+	private static final Logger logger =
+	        LoggerFactory.getLogger(PhilosopherServiceApplication.class);
 
     public static void main(String[] args) {
         SpringApplication.run(PhilosopherServiceApplication.class, args);
@@ -52,37 +56,105 @@ public class PhilosopherServiceApplication implements CommandLineRunner {
     public record ForkPairRequest(int philosopherId, int leftFork, int rightFork) {}
     
     @Override
-    public void run(String... args) throws Exception {
+    public void run(String... args) {
+
+        Thread simulationThread = new Thread(() -> {
+            try {
+                simulateDinner();
+
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                logger.warn("Simulation du philosophe {} interrompue", id);
+
+            } catch (Exception e) {
+                logger.error("Erreur critique du philosophe {}", id, e);
+                System.exit(1);
+            }
+        }, "philosopher-simulation-" + id);
+
+        simulationThread.start();
+
+        logger.info("Thread de simulation du philosophe {} lance", id);
+    }
+
+    private void simulateDinner() throws Exception {
+
         Thread.sleep(2000);
-        System.out.printf("Philosophe %d démarré en mode [%s]%n", id, mode);
+
+        logger.info("Philosophe {} demarre en mode [{}]", id, mode);
 
         while (true) {
+
             Thread.sleep(random.nextInt(500, 1500));
+
             sendEvent("HUNGRY");
 
             if ("supervised".equalsIgnoreCase(mode)) {
                 acquireForksNaively();
+
             } else if ("pair".equalsIgnoreCase(mode)) {
                 acquireForksAsPair();
+
             } else if ("token".equalsIgnoreCase(mode)) {
                 tokenProtocolService.requestTwoTokens();
+
             } else if ("zookeeper".equalsIgnoreCase(mode)) {
                 zooKeeperForkService.acquireForks();
-            } 
+            }
 
             sendEvent("EATING");
+
             Thread.sleep(random.nextInt(500, 1000));
 
             if ("supervised".equalsIgnoreCase(mode)
-                || "pair".equalsIgnoreCase(mode)) {
-            releaseForks();
-        }		else if ("token".equalsIgnoreCase(mode)) {
-            tokenProtocolService.releaseTokensAfterEating();
-        }		else if ("zookeeper".equalsIgnoreCase(mode)) {
-            zooKeeperForkService.releaseForks();
-        }
+                    || "pair".equalsIgnoreCase(mode)) {
+
+                releaseForks();
+
+            } else if ("token".equalsIgnoreCase(mode)) {
+
+                tokenProtocolService.releaseTokensAfterEating();
+
+            } else if ("zookeeper".equalsIgnoreCase(mode)) {
+
+                zooKeeperForkService.releaseForks();
+            }
 
             sendEvent("DONE");
+        }
+    }
+    private void sendEvent(String state) {
+
+        long clock = logicalClock.incrementAndGet();
+
+        var event = new PhilosopherEvent(
+                id,
+                state,
+                clock,
+                System.currentTimeMillis()
+        );
+
+        try {
+            if ("kafka".equalsIgnoreCase(monitorTransport)) {
+
+                String eventJson = jsonMapper.writeValueAsString(event);
+
+                kafkaEventProducer.sendEvent(id, eventJson);
+
+            } else {
+
+                restTemplate.postForObject(
+                        monitorUrl + "/events",
+                        event,
+                        Void.class
+                );
+            }
+
+        } catch (Exception e) {
+            logger.error(
+                    "Erreur envoi evenement du philosophe {} : {}",
+                    id, state, e
+            );
         }
     }
 
@@ -143,41 +215,7 @@ public class PhilosopherServiceApplication implements CommandLineRunner {
         restTemplate.postForEntity(supervisorUrl + "/forks/" + rightFork + "/release", null, Void.class);
     }
 
-    private void sendEvent(String state) {
-
-        long clock = logicalClock.incrementAndGet();
-
-        var event = new PhilosopherEvent(
-            id,
-            state,
-            clock,
-            System.currentTimeMillis()
-        );
-
-        try {
-
-            if ("kafka".equalsIgnoreCase(monitorTransport)) {
-
-                String eventJson = jsonMapper.writeValueAsString(event);
-
-                kafkaEventProducer.sendEvent(id, eventJson);
-
-            } else {
-
-                restTemplate.postForObject(
-                    monitorUrl + "/events",
-                    event,
-                    Void.class
-                );
-            }
-
-        } catch (Exception e) {
-
-            System.err.println(
-                "Erreur envoi evenement : " + e.getMessage()
-            );
-        }
-    }
+    
 
     public PhilosopherServiceApplication(
             TokenProtocolService tokenProtocolService,
