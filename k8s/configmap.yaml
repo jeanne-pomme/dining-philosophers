@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: philosophers-config
+  namespace: dining-philosophers
+data:
+  PHILOSOPHER_TOTAL: "5"
+  PHILOSOPHER_MODE: "pair"
+  SUPERVISOR_URL: "http://supervisor:8081"
+  MONITOR_URL: "http://monitor:8080"
+  GRAPH_WORKER_URLS: "http://worker-1:8083,http://worker-2:8084,http://worker-3:8085,http://worker-4:8086"
+  PHILOSOPHER_PEER_URLS: "http://master:8082,http://worker-1:8083,http://worker-2:8084,http://worker-3:8085,http://worker-4:8086"
+  MONITOR_TRANSPORT: "kafka"
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"

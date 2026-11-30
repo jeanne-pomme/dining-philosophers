@@ -1,0 +1,107 @@
+x-philosopher-common: &philosopher-common
+  image: philosopher-service:1.0
+  build: ./philosopher-service
+  restart: on-failure
+  depends_on:
+    - monitor
+    - supervisor
+    - kafka
+
+x-philosopher-env: &philosopher-env
+  PHILOSOPHER_TOTAL: "5"
+  PHILOSOPHER_MODE: pair
+  SUPERVISOR_URL: http://supervisor:8081
+  MONITOR_URL: http://monitor:8080
+  GRAPH_WORKER_URLS: "http://worker-1:8083,http://worker-2:8084,http://worker-3:8085,http://worker-4:8086"
+  PHILOSOPHER_PEER_URLS: "http://master:8082,http://worker-1:8083,http://worker-2:8084,http://worker-3:8085,http://worker-4:8086"
+  MONITOR_TRANSPORT: kafka
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+services:
+  kafka:
+    image: apache/kafka:4.0.0
+    hostname: kafka
+    restart: on-failure
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+  monitor:
+    image: monitor-service:1.0
+    build: ./monitor-service
+    ports:
+      - "8080:8080"
+    restart: on-failure
+    depends_on:
+      - kafka
+    environment:
+      MONITOR_KAFKA_ENABLED: "true"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+  supervisor:
+    image: supervisor-service:1.0
+    build: ./supervisor-service
+    ports:
+      - "8081:8081"
+    restart: on-failure
+
+  master:
+    <<: *philosopher-common
+    ports:
+      - "8082:8082"
+    environment:
+      <<: *philosopher-env
+      SERVER_PORT: "8082"
+      PHILOSOPHER_ID: "0"
+
+  worker-1:
+    <<: *philosopher-common
+    ports:
+      - "8083:8083"
+    environment:
+      <<: *philosopher-env
+      SERVER_PORT: "8083"
+      PHILOSOPHER_ID: "1"
+
+  worker-2:
+    <<: *philosopher-common
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *philosopher-env
+      SERVER_PORT: "8084"
+      PHILOSOPHER_ID: "2"
+
+  worker-3:
+    <<: *philosopher-common
+    ports:
+      - "8085:8085"
+    environment:
+      <<: *philosopher-env
+      SERVER_PORT: "8085"
+      PHILOSOPHER_ID: "3"
+
+  worker-4:
+    <<: *philosopher-common
+    ports:
+      - "8086:8086"
+    environment:
+      <<: *philosopher-env
+      SERVER_PORT: "8086"
+      PHILOSOPHER_ID: "4"
+
+volumes:
+  kafka-data:
